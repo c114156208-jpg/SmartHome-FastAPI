@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>智慧家居能源監測中心</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: "Microsoft JhengHei", sans-serif; max-width: 1150px; margin: 20px auto; background: #f0f2f5; padding: 20px; }
+        .alert-banner { padding: 15px; border-radius: 8px; margin-bottom: 20px; font-weight: bold; text-align: center; font-size: 16px; }
+        .alert-normal { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .alert-overload { background: #f8d7da; color: #721c24; border: 2px solid #f5c6cb; animation: blink 1.2s infinite; }
+        @keyframes blink { 50% { opacity: 0.75; } }
+        .dashboard { display: flex; gap: 15px; margin-bottom: 20px; }
+        .stat-card { flex: 1; background: #2c3e50; color: white; padding: 18px; border-radius: 10px; text-align: center; }
+        .stat-card h2 { margin: 5px 0; font-size: 26px; color: #1abc9c; }
+        .scene-bar { background: white; padding: 15px 20px; border-radius: 10px; margin-bottom: 20px; display: flex; align-items: center; gap: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.08); }
+        .main-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.08); }
+        input, select, button { padding: 8px 12px; border-radius: 5px; border: 1px solid #ccc; }
+        button { background: #3498db; color: white; border: none; cursor: pointer; font-weight: bold; }
+        button:hover { opacity: 0.9; }
+        .btn-scene-home { background: #e67e22; }
+        .btn-scene-sleep { background: #34495e; }
+        .btn-scene-away { background: #16a085; }
+        .btn-danger { background: #e74c3c; }
+        .btn-on { background: #27ae60; }
+        .btn-off { background: #95a5a6; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; font-size: 14px; }
+        th { background: #34495e; color: white; }
+    </style>
+</head>
+<body>
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h1>🏠 智慧家居控制與能源監測系統</h1>
+        <a href="http://127.0.0.1:8000/docs" target="_blank" style="background:#8e44ad; color:white; padding:10px 15px; text-decoration:none; border-radius:6px;">📄 Swagger API 文件 (/docs)</a>    </div>
+
+    <div id="alert-box" class="alert-banner alert-normal">載入系統狀態中...</div>
+
+    <div class="dashboard">
+        <div class="stat-card"><div>總設備數</div><h2 id="total-devices">0</h2></div>
+        <div class="stat-card"><div>運轉中設備</div><h2 id="active-devices">0</h2></div>
+        <div class="stat-card"><div>全屋即時總耗電 / 上限</div><h2 id="total-watts">0 / 10000 W</h2></div>
+        <div class="stat-card"><div>預估每日電費</div><h2 id="daily-cost" style="color:#f1c40f;">$0</h2></div>
+        <div class="stat-card"><div>預估每月電費 (30天)</div><h2 id="monthly-cost" style="color:#e67e22;">$0</h2></div>
+    </div>
+
+    <div class="scene-bar">
+        <strong>⚡ 一鍵智慧情境模式：</strong>
+        <button class="btn-scene-home" onclick="activateScene('home')">🏡 回家模式</button>
+        <button class="btn-scene-sleep" onclick="activateScene('sleep')">🌙 睡眠模式</button>
+        <button class="btn-scene-away" onclick="activateScene('away')">🧳 離家模式</button>
+        <span id="scene-msg" style="color:#2c3e50; font-size:14px; margin-left:10px;"></span>
+    </div>
+
+    <div class="main-grid">
+
+        <div class="card">
+            <h3>➕ 新增智慧家電</h3>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:15px;">
+                <input type="text" id="dev-name" placeholder="名稱 (例: 書房冷氣)" style="width:130px;">
+                <select id="dev-type">
+                    <option value="ac">冷氣 (AC)</option>
+                    <option value="light">電燈 (Light)</option>
+                    <option value="dehumidifier">除濕機</option>
+                    <option value="tv">電視 (TV)</option>
+            <option value="fan">電風扇 (Fan)</option>
+            <option value="air_purifier">空氣清淨機</option>
+
+                </select>
+                <input type="text" id="dev-room" placeholder="房間 (例: 書房)" style="width:100px;">
+                <input type="number" id="dev-val" value="25" min="0" max="100" style="width:60px;" title="溫度或亮度">
+                <button onclick="addDevice()">新增</button>
+                <button onclick="loadData(true)" style="background:#8e44ad;">耗電排序</button>
+            </div>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>房間</th>
+                        <th>設備名稱</th>
+                        <th>狀態切換</th>
+                        <th>設定值</th>
+                        <th>即時耗電</th>
+                        <th>電費/小時</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="device-table"></tbody>
+            </table>
+        </div>
+
+        <div class="card">
+            <h3>📊 各房間即時耗電佔比</h3>
+            <canvas id="roomChart"></canvas>
+            <p style="font-size:13px; color:#666; margin-top:15px;">
+                💡 <b>測試提示：</b>試著同時開啟「客廳冷氣」與「臥室冷氣」，並將溫度調低至 20°C，即可觸發上方 10000W 超標紅色警告！
+            </p>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = "http://127.0.0.1:8000";
+        let roomChartInstance = null;
+
+        async function loadData(sortByPower = false) {
+            // 1. 取得設備列表
+            const res = await fetch(`${API_BASE}/api/devices?sort_by_power=${sortByPower}`);
+            const devices = await res.json();
+            const tbody = document.getElementById("device-table");
+            tbody.innerHTML = "";
+
+            devices.forEach(d => {
+                const btnClass = d.is_on ? "btn-on" : "btn-off";
+                const btnText = d.is_on ? "開啟中" : "已關閉";
+                tbody.innerHTML += `
+                    <tr>
+                        <td>${d.room}</td>
+                        <td><b>${d.name}</b></td>
+                        <td><button class="${btnClass}" onclick="toggleDevice(${d.id}, ${!d.is_on})">${btnText}</button></td>
+                        <td><input type="number" value="${d.setting_value}" min="0" max="100" style="width:55px" onchange="updateValue(${d.id}, this.value)"></td>
+                        <td><b>${d.power_watts} W</b></td>
+                        <td>$${d.hourly_cost_ntd}</td>
+                        <td><button class="btn-danger" onclick="deleteDevice(${d.id})">刪除</button></td>
+                    </tr>
+                `;
+            });
+
+
+            const sumRes = await fetch(`${API_BASE}/api/summary`);
+            const summary = await sumRes.json();
+            document.getElementById("total-devices").innerText = summary.total_devices;
+            document.getElementById("active-devices").innerText = summary.active_devices;
+            document.getElementById("total-watts").innerText = `${summary.total_power_watts} / ${summary.power_limit_watts} W`;
+            document.getElementById("daily-cost").innerText = `$${summary.estimated_daily_cost}`;
+            document.getElementById("monthly-cost").innerText = `$${summary.estimated_monthly_cost}`;
+
+            const alertBox = document.getElementById("alert-box");
+            alertBox.innerText = summary.warning_message;
+            alertBox.className = summary.is_overload ? "alert-banner alert-overload" : "alert-banner alert-normal";
+
+            updateChart(summary.room_breakdown);
+        }
+
+        function updateChart(roomData) {
+            const ctx = document.getElementById("roomChart").getContext("2d");
+            const labels = Object.keys(roomData);
+            const values = Object.values(roomData);
+
+            if (roomChartInstance) {
+                roomChartInstance.destroy();
+            }
+            roomChartInstance = new Chart(ctx, {
+                type: "pie",
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: values,
+                        backgroundColor: ["#3498db", "#e74c3c", "#f1c40f", "#2ecc71", "#9b59b6"]
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { position: "bottom" } }
+                }
+            });
+        }
+
+        async function activateScene(sceneName) {
+            const res = await fetch(`${API_BASE}/api/scenes`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ scene_name: sceneName })
+            });
+            const data = await res.json();
+            document.getElementById("scene-msg").innerText = data.message;
+            loadData();
+        }
+
+        async function addDevice() {
+            const name = document.getElementById("dev-name").value;
+            const device_type = document.getElementById("dev-type").value;
+            const room = document.getElementById("dev-room").value;
+            const setting_value = parseInt(document.getElementById("dev-val").value);
+            if (!name || !room) { alert("請填寫設備名稱與房間！"); return; }
+
+            const res = await fetch(`${API_BASE}/api/devices`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name, device_type, room, setting_value })
+            });
+            if (res.ok) {
+                document.getElementById("dev-name").value = "";
+                loadData();
+            } else {
+                const err = await res.json();
+                alert("新增失敗：" + JSON.stringify(err.detail));
+            }
+        }
+
+        async function toggleDevice(id, newState) {
+            await fetch(`${API_BASE}/api/devices/${id}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ is_on: newState })
+            });
+            loadData();
+        }
+
+        async function updateValue(id, newVal) {
+            const res = await fetch(`${API_BASE}/api/devices/${id}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ setting_value: parseInt(newVal) })
+            });
+            if (!res.ok) { alert("數值必須介於 0 到 100 之間！"); }
+            loadData();
+        }
+
+        async function deleteDevice(id) {
+            await fetch(`${API_BASE}/api/devices/${id}`, { method: "DELETE" });
+            loadData();
+        }
+
+        loadData();
+    </script>
+</body>
+</html>
